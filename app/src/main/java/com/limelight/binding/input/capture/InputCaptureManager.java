@@ -5,11 +5,9 @@ import android.app.Activity;
 import com.limelight.BuildConfig;
 import com.limelight.LimeLog;
 import com.limelight.R;
-import com.limelight.binding.input.evdev.EvdevCaptureProviderShim;
-import com.limelight.binding.input.evdev.EvdevListener;
 
 public class InputCaptureManager {
-    public static InputCaptureProvider getInputCaptureProvider(Activity activity, EvdevListener rootListener) {
+    public static InputCaptureProvider getInputCaptureProvider(Activity activity) {
         if (AndroidNativePointerCaptureProvider.isCaptureProviderSupported()) {
             LimeLog.info("Using Android O+ native mouse capture");
             return new AndroidNativePointerCaptureProvider(activity, activity.findViewById(R.id.surfaceView));
@@ -19,10 +17,6 @@ public class InputCaptureManager {
         else if (!BuildConfig.ROOT_BUILD && ShieldCaptureProvider.isCaptureProviderSupported()) {
             LimeLog.info("Using NVIDIA mouse capture extension");
             return new ShieldCaptureProvider(activity);
-        }
-        else if (EvdevCaptureProviderShim.isCaptureProviderSupported()) {
-            LimeLog.info("Using Evdev mouse capture");
-            return EvdevCaptureProviderShim.createEvdevCaptureProvider(activity, rootListener);
         }
         else if (AndroidPointerIconCaptureProvider.isCaptureProviderSupported()) {
             // Android N's native capture can't capture over system UI elements

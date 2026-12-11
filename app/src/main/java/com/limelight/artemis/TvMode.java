@@ -90,9 +90,11 @@ public final class TvMode {
 
     /** The largest standard size that fits in the TV's (an odd 1920x1088 or 1366x768 snaps down) and the decoder. */
     static int[] snapSize(int w, int h, int[] decoderMax) {
+        boolean usableDecoder = decoderMax != null && decoderMax.length >= 2
+                && decoderMax[0] >= 1280 && decoderMax[1] >= 720;
         for (int[] s : STANDARD_SIZES) {
             boolean fitsTv = s[0] <= w && s[1] <= h;
-            boolean fitsDecoder = decoderMax == null || (s[0] <= decoderMax[0] && s[1] <= decoderMax[1]);
+            boolean fitsDecoder = !usableDecoder || (s[0] <= decoderMax[0] && s[1] <= decoderMax[1]);
             if (fitsTv && fitsDecoder) {
                 return s.clone();
             }

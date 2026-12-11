@@ -33,31 +33,47 @@ public final class KeyCombos {
     /** Moonlight's modifier bits for the keys held so far. */
     public static final class Modifiers {
         public static final int SHIFT = 0x01, CTRL = 0x02, ALT = 0x04, META = 0x08;
-        private int held;
+        private static final int SHIFT_KEYS = (1 << 0) | (1 << 1) | (1 << 2);
+        private static final int CTRL_KEYS = (1 << 3) | (1 << 4) | (1 << 5);
+        private static final int ALT_KEYS = (1 << 6) | (1 << 7) | (1 << 8);
+        private static final int META_KEYS = (1 << 9) | (1 << 10);
+        private int heldKeys;
 
-        private static int bit(short vk) {
+        private static int keyBit(short vk) {
             switch (vk) {
-                case VK_SHIFT: case VK_LSHIFT: case VK_RSHIFT: return SHIFT;
-                case VK_CONTROL: case VK_LCONTROL: case VK_RCONTROL: return CTRL;
-                case VK_MENU: case VK_LMENU: case VK_RMENU: return ALT;
-                case VK_LWIN: case VK_RWIN: return META;
+                case VK_SHIFT: return 1 << 0;
+                case VK_LSHIFT: return 1 << 1;
+                case VK_RSHIFT: return 1 << 2;
+                case VK_CONTROL: return 1 << 3;
+                case VK_LCONTROL: return 1 << 4;
+                case VK_RCONTROL: return 1 << 5;
+                case VK_MENU: return 1 << 6;
+                case VK_LMENU: return 1 << 7;
+                case VK_RMENU: return 1 << 8;
+                case VK_LWIN: return 1 << 9;
+                case VK_RWIN: return 1 << 10;
                 default: return 0;
             }
         }
 
         /** The modifiers to send with this key event, counting the key itself on its down. */
         public int update(short vk, boolean down) {
-            int b = bit(vk);
+            int b = keyBit(vk);
             if (down) {
-                held |= b;
+                heldKeys |= b;
             } else {
-                held &= ~b;
+                heldKeys &= ~b;
             }
-            return held;
+            return current();
         }
 
         public int current() {
-            return held;
+            int mask = 0;
+            if ((heldKeys & SHIFT_KEYS) != 0) mask |= SHIFT;
+            if ((heldKeys & CTRL_KEYS) != 0) mask |= CTRL;
+            if ((heldKeys & ALT_KEYS) != 0) mask |= ALT;
+            if ((heldKeys & META_KEYS) != 0) mask |= META;
+            return mask;
         }
     }
 }

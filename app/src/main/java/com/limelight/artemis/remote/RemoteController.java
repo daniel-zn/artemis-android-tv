@@ -26,6 +26,7 @@ public final class RemoteController {
     private Mode mode = Mode.POINTER;
     private boolean captured;
     private boolean holdingLeft;
+    private int heldArrows;
 
     // The pointer, in the stream's pixels; placed in the middle on the first move.
     private double px, py;
@@ -53,7 +54,23 @@ public final class RemoteController {
 
     public void setMode(Mode m) {
         motion.reset();
+        if (mode == Mode.ARROWS && m != Mode.ARROWS) {
+            releaseArrows();
+        }
         mode = m;
+    }
+
+    private void releaseArrows() {
+        if (heldArrows == 0) {
+            return;
+        }
+        for (Direction d : Direction.values()) {
+            int bit = 1 << d.ordinal();
+            if ((heldArrows & bit) != 0) {
+                heldArrows &= ~bit;
+                out.key(arrowKey(d), false);
+            }
+        }
     }
 
     /** Apollo's cursor state: a game holds the cursor, so the D-pad moves the mouse relatively. */
@@ -125,6 +142,7 @@ public final class RemoteController {
         Direction d = direction(k);
         switch (mode) {
             case ARROWS:
+                heldArrows |= (1 << d.ordinal());
                 out.key(arrowKey(d), true);
                 break;
             case SCROLL:
@@ -146,6 +164,7 @@ public final class RemoteController {
         if (k == Key.BACK) {
             if (!canceled) {
                 motion.reset();
+                releaseArrows();
                 out.openMenu();
             }
             return true;
@@ -168,6 +187,7 @@ public final class RemoteController {
         }
         Direction d = direction(k);
         if (mode == Mode.ARROWS) {
+            heldArrows &= ~(1 << d.ordinal());
             out.key(arrowKey(d), false);
         } else if (mode == Mode.POINTER) {
             motion.release(d, t);
@@ -253,6 +273,7 @@ public final class RemoteController {
     /** Lets go of everything (the session ends or pauses). */
     public void reset() {
         motion.reset();
+        releaseArrows();
         setHoldLeft(false);
         okDown = false;
     }

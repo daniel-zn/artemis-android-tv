@@ -15,7 +15,7 @@ sdk=${REMOTE_ANDROID_HOME:-/opt/android-sdk}
 root=$(cd "$(dirname "$0")/.." && pwd)
 name="$(basename "$(git -C "$root" remote get-url origin 2>/dev/null || echo "$root")" .git)"
 dir="integrate/$name"
-ssh=(ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30)
+ssh=(ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ControlMaster=auto -o "ControlPath=/tmp/artemis-rb-%C" -o ControlPersist=60)
 wsl=; rsync_path=()
 if [ -n "${REMOTE_BUILD_WSL:-}" ]; then
   wsl="wsl.exe -d $REMOTE_BUILD_WSL --cd ~ --"

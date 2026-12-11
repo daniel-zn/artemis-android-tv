@@ -56,19 +56,31 @@ absent() { # name, regex that must not be in the log
   if a logcat -d -s ArtemisRemote:I | grep -q -E "ArtemisRemote: ($2)"; then echo "FAIL $1: saw $2"; fails=$((fails + 1)); else echo "PASS $1"; fi
 }
 mark() { a logcat -c; }
-key() { a shell input keyevent "$@"; sleep 0.4; }
-focused() { # the focused view's text, from uiautomator
-  a shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  a shell cat /sdcard/ui.xml | tr '>' '\n' | grep 'focused="true"' | grep -o 'text="[^"]*"' | head -1 | sed 's/text="//; s/"$//'
+key() { a shell input keyevent "$@"; sleep 0.2; }
+# Dump the UI hierarchy once into $out/ui.xml, retrying briefly if uiautomator is busy mid-transition.
+dump_ui() {
+  local tries
+  for tries in 1 2 3 4; do
+    a shell "rm -f /sdcard/ui.xml && uiautomator dump /sdcard/ui.xml" >/dev/null 2>&1 \
+      && a exec-out cat /sdcard/ui.xml > "$out/ui.xml" 2>/dev/null \
+      && [ -s "$out/ui.xml" ] && return 0
+    sleep 0.25
+  done
+  : > "$out/ui.xml"
+  return 1
 }
-focused_id() { # the focused view's resource id (without the package)
-  a shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  a shell cat /sdcard/ui.xml | tr '>' '\n' | grep 'focused="true"' | grep -o 'resource-id="[^"]*"' | head -1 | sed 's/.*:id\///; s/"$//'
+focused_from_dump() {
+  tr '>' '\n' < "$out/ui.xml" | grep 'focused="true"' | grep -o 'text="[^"]*"' | head -1 | sed 's/text="//; s/"$//'
 }
-bounds_of() { # "x1 y1 x2 y2" of the view with that id
-  a shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  a shell cat /sdcard/ui.xml | tr '>' '\n' | grep "id/$1\"" | grep -o 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' '
+focused_id_from_dump() {
+  tr '>' '\n' < "$out/ui.xml" | grep 'focused="true"' | grep -o 'resource-id="[^"]*"' | head -1 | sed 's/.*:id\///; s/"$//'
 }
+bounds_of_from_dump() {
+  tr '>' '\n' < "$out/ui.xml" | grep "id/$1\"" | grep -o 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' '
+}
+focused() { dump_ui >/dev/null; focused_from_dump; }
+focused_id() { dump_ui >/dev/null; focused_id_from_dump; }
+bounds_of() { dump_ui >/dev/null; bounds_of_from_dump "$1"; }
 gold_in() { # how many of the screen's pixels in "x1 y1 x2 y2" are Artemis gold (#E8B84A, give or take)
   [ -n "$1" ] || { echo 0; return; }
   a exec-out screencap > "$out/raw.bin"
@@ -86,9 +98,13 @@ print(n)
 PY
 }
 fontcheck() { # name [window regex that must be among the windows]: every visible text in the app's windows is in Orbix
-  mark; a shell am broadcast -n $pkg/com.limelight.artemis.ArtemisFontProbe >/dev/null; sleep 1
-  local log; log=$(a logcat -d -s ArtemisRemote:I | sed -n 's/.*ArtemisRemote: //p' | tr -d '\r' | grep '^font ')
-  local need=${2:-.}
+  mark; a shell am broadcast -n $pkg/com.limelight.artemis.ArtemisFontProbe >/dev/null
+  local log="" need=${2:-.}
+  for _ in $(seq 1 20); do
+    log=$(a logcat -d -s ArtemisRemote:I | sed -n 's/.*ArtemisRemote: //p' | tr -d '\r' | grep '^font ' || true)
+    [ -n "$log" ] && printf '%s\n' "$log" | grep -q -E "^font ($need)[^ ]* " && break
+    sleep 0.1
+  done
   if printf '%s\n' "$log" | grep -q -E "^font ($need)[^ ]* orbix=[1-9]" && ! printf '%s\n' "$log" | grep -q -E 'other=[1-9]'; then
     echo "PASS $1"; else echo "FAIL $1:"; printf '%s\n' "${log:-(no windows)}" | sed 's/^/    /'; fails=$((fails + 1)); fi
 }
@@ -96,8 +112,7 @@ demo() {
   a shell am force-stop $pkg
   mark
   a shell am start -W -n $pkg/com.limelight.artemis.ArtemisDemoSession "$@" >/dev/null
-  for _ in $(seq 1 20); do a logcat -d -s ArtemisRemote:I | grep -q "demo ready" && break; sleep 0.5; done
-  sleep 0.5
+  for _ in $(seq 1 40); do a logcat -d -s ArtemisRemote:I | grep -q "demo ready" && break; sleep 0.15; done
   mark
 }
 
@@ -119,7 +134,7 @@ check "OK is a left click" "left down" "left up"
 mark; a shell input keyevent --longpress KEYCODE_DPAD_CENTER; sleep 0.5
 check "a long press of OK is a right click" "right down" "right up"
 absent "a long press isn't also a left click" "left (down|up)"
-mark; for _ in 1 2 3 4 5 6 7 8; do a shell input keyevent KEYCODE_DPAD_DOWN; done; sleep 0.5
+mark; a shell 'for _ in 1 2 3 4 5 6 7 8; do input keyevent KEYCODE_DPAD_DOWN; done'; sleep 0.25
 check "presses that keep coming glide" "moveTo 989 [0-9]+" "moveTo 989 [0-9]+" "moveTo 989 [0-9]+"
 mark; key KEYCODE_BACK
 check "Back opens the session menu" "menu" "menu shown"
@@ -151,8 +166,13 @@ check "a captured cursor moves relatively" "moveBy -28 0"
 
 # The PC list opens and takes the focus
 a shell am force-stop $pkg
-a shell am start -W -n $pkg/com.limelight.PcView >/dev/null; sleep 3
-win=$(a shell dumpsys window | grep mCurrentFocus | tr -d '\r')
+a shell am start -W -n $pkg/com.limelight.PcView >/dev/null
+win=""
+for _ in $(seq 1 25); do
+  win=$(a shell dumpsys window | grep mCurrentFocus | tr -d '\r')
+  case "$win" in *com.limelight.PcView*) break ;; esac
+  sleep 0.2
+done
 case "$win" in *com.limelight.PcView*) echo "PASS the PC list opens";; *) echo "FAIL the PC list opens ($win)"; fails=$((fails + 1));; esac
 a exec-out screencap -p > "$out/pc-list.png"
 fontcheck "the PC list is in Orbix"
@@ -160,44 +180,47 @@ fontcheck "the PC list is in Orbix"
 # gold ring like the PC tiles (Android's grey highlight is hard to see from the sofa).
 fid=$(focused_id); [ -n "$fid" ] && echo "PASS the PC list opens with the focus on something ($fid)" || {
   echo "FAIL the PC list opens with the focus on something (nothing focused)"; fails=$((fails + 1)); }
-a shell input keyevent KEYCODE_DPAD_LEFT; sleep 0.3; for _ in 1 2 3; do a shell input keyevent KEYCODE_DPAD_UP; done; sleep 0.6
-fid=$(focused_id)
-g=$(gold_in "$(bounds_of settingsButton)")
+a shell input keyevent KEYCODE_DPAD_LEFT KEYCODE_DPAD_UP KEYCODE_DPAD_UP KEYCODE_DPAD_UP; sleep 0.3
+dump_ui >/dev/null
+fid=$(focused_id_from_dump)
+g=$(gold_in "$(bounds_of_from_dump settingsButton)")
 if [ "$fid" = settingsButton ] && [ "${g:-0}" -ge 200 ]; then echo "PASS a focused side button is ringed in gold ($g gold pixels)"
 else echo "FAIL a focused side button is ringed in gold (focused: $fid, ${g:-0} gold pixels)"; fails=$((fails + 1)); fi
 a exec-out screencap -p > "$out/pc-list-settings.png"
 # Settings: the resolution list starts with Match this TV, naming the TV's mode
-key KEYCODE_DPAD_CENTER; sleep 2; key KEYCODE_DPAD_CENTER; sleep 1
-a shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-mt=$(a shell cat /sdcard/ui.xml | tr '>' '\n' | grep -o 'text="Match this TV ([^"]*)"' | head -1 | sed 's/text="//; s/"$//')
+key KEYCODE_DPAD_CENTER; sleep 0.8; key KEYCODE_DPAD_CENTER; sleep 0.4
+dump_ui >/dev/null
+mt=$(tr '>' '\n' < "$out/ui.xml" | grep -o 'text="Match this TV ([^"]*)"' | head -1 | sed 's/text="//; s/"$//')
 a exec-out screencap -p > "$out/settings-resolution.png"
 [ -n "$mt" ] && echo "PASS the resolution list offers $mt" || { echo "FAIL the resolution list offers Match this TV"; fails=$((fails + 1)); }
 fontcheck "the resolution list is in Orbix"
 # Orbix everywhere (the theme's font, digits in the system font), and a focused settings row ringed in gold
-key KEYCODE_BACK; sleep 1
+key KEYCODE_BACK; sleep 0.4
 a exec-out screencap -p > "$out/settings.png"
 fontcheck "Settings is in Orbix"
 g=$(gold_in "1000 0 1910 1080")
 [ "${g:-0}" -ge 2000 ] && echo "PASS a focused settings row is ringed in gold ($g gold pixels)" || {
   echo "FAIL a focused settings row is ringed in gold (${g:-0} gold pixels right of the titles)"; fails=$((fails + 1)); }
-for _ in $(seq 1 90); do a shell input keyevent KEYCODE_DPAD_DOWN; done; sleep 1
+downs=$(printf 'KEYCODE_DPAD_DOWN %.0s' $(seq 1 45))
+a shell input keyevent $downs
+a shell input keyevent $downs
+sleep 0.4
 a exec-out screencap -p > "$out/settings-end.png"
 fontcheck "Settings, further down, is in Orbix"
-key KEYCODE_DPAD_CENTER; sleep 1
-a shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-if a shell cat /sdcard/ui.xml | grep -q "Reserved Font Name"; then echo "PASS Settings ends with Orbix's licence"
+key KEYCODE_DPAD_CENTER; sleep 0.4
+dump_ui >/dev/null
+if grep -q "Reserved Font Name" "$out/ui.xml"; then echo "PASS Settings ends with Orbix's licence"
 else echo "FAIL Settings ends with Orbix's licence"; fails=$((fails + 1)); fi
 a exec-out screencap -p > "$out/settings-licence.png"
 fontcheck "the licence is in Orbix"
 # Add PC, then its error dialog (a name that isn't one fails at once)
-key KEYCODE_BACK; key KEYCODE_BACK; sleep 1
-a shell input keyevent KEYCODE_DPAD_LEFT; sleep 0.3; for _ in 1 2 3; do a shell input keyevent KEYCODE_DPAD_UP; done
-key KEYCODE_DPAD_DOWN; key KEYCODE_DPAD_DOWN
+key KEYCODE_BACK; key KEYCODE_BACK; sleep 0.4
+a shell input keyevent KEYCODE_DPAD_LEFT KEYCODE_DPAD_UP KEYCODE_DPAD_UP KEYCODE_DPAD_UP KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN; sleep 0.3
 fid=$(focused_id)
-if [ "$fid" = manuallyAddPc ]; then key KEYCODE_DPAD_CENTER; sleep 2
+if [ "$fid" = manuallyAddPc ]; then key KEYCODE_DPAD_CENTER; sleep 0.8
   a exec-out screencap -p > "$out/add-pc.png"
   fontcheck "Add PC is in Orbix"
-  a shell input text 'bad^host'; key KEYCODE_ENTER; sleep 2
+  a shell input text 'bad^host'; key KEYCODE_ENTER; sleep 0.8
   a exec-out screencap -p > "$out/add-pc-error.png"
   fontcheck "the error dialog is in Orbix"
 else echo "FAIL Add PC is in Orbix (focus on ${fid:-nothing}, not Add PC)"; fails=$((fails + 1)); fi

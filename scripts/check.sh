@@ -12,7 +12,8 @@ for f in "${INTEGRATE_SOURCE:-.}/.mercurius/local.env" .mercurius/local.env; do
   [ -f "$f" ] && { set -a; . "$f"; set +a; break; }
 done
 machine=${ARTEMIS_BUILD_MACHINE:?set ARTEMIS_BUILD_MACHINE (or .mercurius/local.env)}
-gradle='./gradlew --no-daemon -q'
+# Reuse Gradle's daemon across tasks on the build box (WSL stops itself ~20s after the run ends).
+gradle='./gradlew -q'
 case "${1:-}" in
   build) cmd="$gradle :app:assembleDebug :app:assembleRelease" ;;
   unit) cmd="$gradle :app:testDebugUnitTest" ;;

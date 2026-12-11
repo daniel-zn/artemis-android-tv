@@ -962,11 +962,9 @@ public class MediaCodecHelper {
     public static String readCpuinfo() throws Exception {
         StringBuilder cpuInfo = new StringBuilder();
         try (final BufferedReader br = new BufferedReader(new FileReader(new File("/proc/cpuinfo")))) {
-            for (;;) {
-                int ch = br.read();
-                if (ch == -1)
-                    break;
-                cpuInfo.append((char)ch);
+            String line;
+            while ((line = br.readLine()) != null) {
+                cpuInfo.append(line).append('\n');
             }
 
             return cpuInfo.toString();
@@ -976,42 +974,53 @@ public class MediaCodecHelper {
     private static boolean stringContainsIgnoreCase(String string, String substring) {
         return string.toLowerCase(Locale.ENGLISH).contains(substring.toLowerCase(Locale.ENGLISH));
     }
+
+    private static volatile Boolean cachedIsExynos4;
     
     public static boolean isExynos4Device() {
+        Boolean cached = cachedIsExynos4;
+        if (cached != null) {
+            return cached;
+        }
+        boolean result = false;
         try {
-            // Try reading CPU info too look for 
+            // Try reading CPU info to look for Exynos 4
             String cpuInfo = readCpuinfo();
             
             // SMDK4xxx is Exynos 4 
             if (stringContainsIgnoreCase(cpuInfo, "SMDK4")) {
                 LimeLog.info("Found SMDK4 in /proc/cpuinfo");
-                return true;
+                result = true;
             }
             
             // If we see "Exynos 4" also we'll count it
-            if (stringContainsIgnoreCase(cpuInfo, "Exynos 4")) {
+            if (!result && stringContainsIgnoreCase(cpuInfo, "Exynos 4")) {
                 LimeLog.info("Found Exynos 4 in /proc/cpuinfo");
-                return true;
+                result = true;
             }
         } catch (Exception e) {
             e.printStackTrace();
         }
         
-        try {
-            File systemDir = new File("/sys/devices/system");
-            File[] files = systemDir.listFiles();
-            if (files != null) {
-                for (File f : files) {
-                    if (stringContainsIgnoreCase(f.getName(), "exynos4")) {
-                        LimeLog.info("Found exynos4 in /sys/devices/system");
-                        return true;
+        if (!result) {
+            try {
+                File systemDir = new File("/sys/devices/system");
+                File[] files = systemDir.listFiles();
+                if (files != null) {
+                    for (File f : files) {
+                        if (stringContainsIgnoreCase(f.getName(), "exynos4")) {
+                            LimeLog.info("Found exynos4 in /sys/devices/system");
+                            result = true;
+                            break;
+                        }
                     }
                 }
+            } catch (Exception e) {
+                e.printStackTrace();
             }
-        } catch (Exception e) {
-            e.printStackTrace();
         }
-        
-        return false;
+
+        cachedIsExynos4 = result;
+        return result;
     }
 }

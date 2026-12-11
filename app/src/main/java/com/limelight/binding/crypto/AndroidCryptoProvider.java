@@ -44,19 +44,21 @@ import com.limelight.nvstream.http.LimelightCryptoProvider;
 
 public class AndroidCryptoProvider implements LimelightCryptoProvider {
 
+    private final String dataPath;
     private final File certFile;
     private final File keyFile;
 
-    private X509Certificate cert;
-    private PrivateKey key;
-    private byte[] pemCertBytes;
+    private static String cachedDataPath;
+    private static X509Certificate cert;
+    private static PrivateKey key;
+    private static byte[] pemCertBytes;
 
     private static final Object globalCryptoLock = new Object();
 
     private static final Provider bcProvider = new BouncyCastleProvider();
 
     public AndroidCryptoProvider(Context c) {
-        String dataPath = c.getFilesDir().getAbsolutePath();
+        dataPath = c.getFilesDir().getAbsolutePath();
 
         certFile = new File(dataPath + File.separator + "client.crt");
         keyFile = new File(dataPath + File.separator + "client.key");
@@ -95,6 +97,7 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
             pemCertBytes = certBytes;
             KeyFactory keyFactory = KeyFactory.getInstance("RSA", bcProvider);
             key = keyFactory.generatePrivate(new PKCS8EncodedKeySpec(keyBytes));
+            cachedDataPath = dataPath;
         } catch (CertificateException e) {
             // May happen if the cert is corrupt
             LimeLog.warning("Corrupted certificate");
@@ -192,8 +195,8 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
         // Use a lock here to ensure only one guy will be generating or loading
         // the certificate and key at a time
         synchronized (globalCryptoLock) {
-            // Return a loaded cert if we have one
-            if (cert != null) {
+            // Return a loaded cert if we have one for this data path
+            if (cert != null && dataPath.equals(cachedDataPath)) {
                 return cert;
             }
 
@@ -219,8 +222,8 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
         // Use a lock here to ensure only one guy will be generating or loading
         // the certificate and key at a time
         synchronized (globalCryptoLock) {
-            // Return a loaded key if we have one
-            if (key != null) {
+            // Return a loaded key if we have one for this data path
+            if (key != null && dataPath.equals(cachedDataPath)) {
                 return key;
             }
 

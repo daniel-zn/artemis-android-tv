@@ -30,7 +30,7 @@ a() { "$adb" -s "$serial" "$@"; }
 apk=$(find . -name 'app-debug.apk' -not -path './.gradle/*' | head -1)
 [ -n "$apk" ] || { echo "emulator-check: no app-debug.apk (build it first)"; exit 1; }
 pkg=com.danielzn.artemis.tv.debug
-a install -r "$apk" >/dev/null || { echo "emulator-check: install failed"; exit 1; }
+a install -r -d "$apk" >/dev/null || { echo "emulator-check: install failed"; exit 1; }
 # Keep the emulator awake; no sound needed
 a shell input keyevent KEYCODE_WAKEUP
 # The font probe reads the app's windows through a hidden API

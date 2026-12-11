@@ -57,30 +57,35 @@ absent() { # name, regex that must not be in the log
 }
 mark() { a logcat -c; }
 key() { a shell input keyevent "$@"; sleep 0.2; }
-# Dump the UI hierarchy once into $out/ui.xml, retrying briefly if uiautomator is busy mid-transition.
+# Query the app's own live view hierarchy via ArtemisFontProbe (~10 ms, immune to uiautomator idle-state timeouts).
+# Saves the latest probe block into $out/ui.txt without clearing logcat (so check/absent logs stay intact).
 dump_ui() {
-  local tries
-  for tries in 1 2 3 4; do
-    a shell "rm -f /sdcard/ui.xml && uiautomator dump /sdcard/ui.xml" >/dev/null 2>&1 \
-      && a exec-out cat /sdcard/ui.xml > "$out/ui.xml" 2>/dev/null \
-      && [ -s "$out/ui.xml" ] && return 0
-    sleep 0.25
+  local bounds_arg=()
+  [ -n "${1:-}" ] && bounds_arg=(--es bounds "$1")
+  local prev_done
+  prev_done=$(a logcat -d -s ArtemisRemote:I | grep -c 'ArtemisRemote: ui done' || true)
+  a shell am broadcast -n $pkg/com.limelight.artemis.ArtemisFontProbe --ez ui true ${bounds_arg[@]+"${bounds_arg[@]}"} >/dev/null
+  local now_done=0
+  for _ in $(seq 1 25); do
+    now_done=$(a logcat -d -s ArtemisRemote:I | grep -c 'ArtemisRemote: ui done' || true)
+    [ "$now_done" -gt "$prev_done" ] && break
+    sleep 0.08
   done
-  : > "$out/ui.xml"
-  return 1
+  a logcat -d -s ArtemisRemote:I | sed -n 's/.*ArtemisRemote: //p' | tr -d '\r' | awk '/^ui focus /{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' > "$out/ui.txt"
+  [ -s "$out/ui.txt" ]
 }
 focused_from_dump() {
-  tr '>' '\n' < "$out/ui.xml" | grep 'focused="true"' | grep -o 'text="[^"]*"' | head -1 | sed 's/text="//; s/"$//'
+  sed -n 's/^ui focus id=[^ ]* bounds=[^t]*text=//p' "$out/ui.txt" | head -1
 }
 focused_id_from_dump() {
-  tr '>' '\n' < "$out/ui.xml" | grep 'focused="true"' | grep -o 'resource-id="[^"]*"' | head -1 | sed 's/.*:id\///; s/"$//'
+  sed -n 's/^ui focus id=\([^ ]*\) .*/\1/p' "$out/ui.txt" | head -1
 }
 bounds_of_from_dump() {
-  tr '>' '\n' < "$out/ui.xml" | grep "id/$1\"" | grep -o 'bounds="[^"]*"' | head -1 | tr -c '0-9\n' ' '
+  sed -n "s/^ui bounds $1=//p" "$out/ui.txt" | head -1
 }
 focused() { dump_ui >/dev/null; focused_from_dump; }
 focused_id() { dump_ui >/dev/null; focused_id_from_dump; }
-bounds_of() { dump_ui >/dev/null; bounds_of_from_dump "$1"; }
+bounds_of() { dump_ui "$1" >/dev/null; bounds_of_from_dump "$1"; }
 gold_in() { # how many of the screen's pixels in "x1 y1 x2 y2" are Artemis gold (#E8B84A, give or take)
   [ -n "$1" ] || { echo 0; return; }
   a exec-out screencap > "$out/raw.bin"
@@ -181,7 +186,7 @@ fontcheck "the PC list is in Orbix"
 fid=$(focused_id); [ -n "$fid" ] && echo "PASS the PC list opens with the focus on something ($fid)" || {
   echo "FAIL the PC list opens with the focus on something (nothing focused)"; fails=$((fails + 1)); }
 a shell input keyevent KEYCODE_DPAD_LEFT KEYCODE_DPAD_UP KEYCODE_DPAD_UP KEYCODE_DPAD_UP; sleep 0.3
-dump_ui >/dev/null
+dump_ui settingsButton >/dev/null
 fid=$(focused_id_from_dump)
 g=$(gold_in "$(bounds_of_from_dump settingsButton)")
 if [ "$fid" = settingsButton ] && [ "${g:-0}" -ge 200 ]; then echo "PASS a focused side button is ringed in gold ($g gold pixels)"
@@ -190,7 +195,7 @@ a exec-out screencap -p > "$out/pc-list-settings.png"
 # Settings: the resolution list starts with Match this TV, naming the TV's mode
 key KEYCODE_DPAD_CENTER; sleep 0.8; key KEYCODE_DPAD_CENTER; sleep 0.4
 dump_ui >/dev/null
-mt=$(tr '>' '\n' < "$out/ui.xml" | grep -o 'text="Match this TV ([^"]*)"' | head -1 | sed 's/text="//; s/"$//')
+mt=$(grep -o 'Match this TV ([^)]*)' "$out/ui.txt" | head -1)
 a exec-out screencap -p > "$out/settings-resolution.png"
 [ -n "$mt" ] && echo "PASS the resolution list offers $mt" || { echo "FAIL the resolution list offers Match this TV"; fails=$((fails + 1)); }
 fontcheck "the resolution list is in Orbix"
@@ -209,7 +214,7 @@ a exec-out screencap -p > "$out/settings-end.png"
 fontcheck "Settings, further down, is in Orbix"
 key KEYCODE_DPAD_CENTER; sleep 0.4
 dump_ui >/dev/null
-if grep -q "Reserved Font Name" "$out/ui.xml"; then echo "PASS Settings ends with Orbix's licence"
+if grep -q "Reserved Font Name" "$out/ui.txt"; then echo "PASS Settings ends with Orbix's licence"
 else echo "FAIL Settings ends with Orbix's licence"; fails=$((fails + 1)); fi
 a exec-out screencap -p > "$out/settings-licence.png"
 fontcheck "the licence is in Orbix"

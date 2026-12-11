@@ -48,6 +48,10 @@ public class ArtemisFontProbe extends BroadcastReceiver {
             Log.i(ArtemisDemoSession.TAG, "font probe failed: " + e);
             return;
         }
+        if (intent.getBooleanExtra("ui", false)) {
+            dumpUi(context, roots, intent.getStringExtra("bounds"));
+            return;
+        }
         for (View root : roots) {
             if (!root.isShown()) {
                 continue;
@@ -59,6 +63,86 @@ public class ArtemisFontProbe extends BroadcastReceiver {
                     ? String.valueOf(((WindowManager.LayoutParams) root.getLayoutParams()).getTitle()) : "?";
             Log.i(ArtemisDemoSession.TAG, "font " + title.substring(title.lastIndexOf('/') + 1).replace(' ', '_')
                     + " orbix=" + counts[0] + " other=" + counts[1] + others);
+        }
+    }
+
+    private static void dumpUi(Context context, List<View> roots, String boundsId) {
+        View focused = null;
+        for (int i = roots.size() - 1; i >= 0; i--) {
+            View r = roots.get(i);
+            if (!r.isShown()) continue;
+            View f = r.findFocus();
+            if (f != null) {
+                focused = f;
+                break;
+            }
+        }
+        String fId = focused != null ? entryName(context, focused.getId()) : "";
+        String fText = focused != null ? viewText(focused) : "";
+        String fBounds = focused != null ? viewBounds(focused) : "";
+        Log.i(ArtemisDemoSession.TAG, "ui focus id=" + fId + " bounds=" + fBounds + " text=" + fText);
+        if (boundsId != null && !boundsId.isEmpty()) {
+            for (int i = roots.size() - 1; i >= 0; i--) {
+                View r = roots.get(i);
+                if (!r.isShown()) continue;
+                int resId = context.getResources().getIdentifier(boundsId, "id", context.getPackageName());
+                View target = resId != 0 ? r.findViewById(resId) : null;
+                if (target != null && target.isShown()) {
+                    Log.i(ArtemisDemoSession.TAG, "ui bounds " + boundsId + "=" + viewBounds(target));
+                    break;
+                }
+            }
+        }
+        for (View r : roots) {
+            if (!r.isShown()) continue;
+            logTexts(r);
+        }
+        Log.i(ArtemisDemoSession.TAG, "ui done");
+    }
+
+    private static String entryName(Context context, int id) {
+        if (id == View.NO_ID) return "";
+        try {
+            return context.getResources().getResourceEntryName(id);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static String viewText(View v) {
+        if (v instanceof TextView) {
+            CharSequence t = ((TextView) v).getText();
+            return t != null ? t.toString().replace('\n', ' ') : "";
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                String t = viewText(g.getChildAt(i));
+                if (!t.isEmpty()) return t;
+            }
+        }
+        return "";
+    }
+
+    private static String viewBounds(View v) {
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        return loc[0] + " " + loc[1] + " " + (loc[0] + v.getWidth()) + " " + (loc[1] + v.getHeight());
+    }
+
+    private static void logTexts(View v) {
+        if (v.getVisibility() != View.VISIBLE) return;
+        if (v instanceof TextView) {
+            CharSequence t = ((TextView) v).getText();
+            if (t != null && t.length() > 0) {
+                Log.i(ArtemisDemoSession.TAG, "ui text " + t.toString().replace('\n', ' '));
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                logTexts(g.getChildAt(i));
+            }
         }
     }
 
